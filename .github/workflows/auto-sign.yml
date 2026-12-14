@@ -1,0 +1,94 @@
+name: 领克 APP 自动签到
+
+on:
+  schedule:
+    # UTC 01:00 = 北京时间每天 09:00
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+    inputs:
+      auto_share:
+        description: '本次运行是否强制开启 B 账号自动分享'
+        required: false
+        default: false
+        type: boolean
+      no_cache:
+        description: '本次运行是否忽略 accessToken 缓存并强制刷新'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: lynk-auto-sign
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Shanghai
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Restore accessToken cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: lynk-token-cache-${{ github.run_id }}
+          restore-keys: |
+            lynk-token-cache-
+
+      - name: Run Lynk auto-sign
+        id: sign
+        env:
+          # 必填 Secrets
+          LYNK_REFRESH_TOKEN: ${{ secrets.LYNK_REFRESH_TOKEN }}
+          LYNK_DEVICE_ID: ${{ secrets.LYNK_DEVICE_ID }}
+          # 可选业务配置 (优先取 Secrets, 也可放在 Variables 中)
+          LYNK_TOKEN_B: ${{ secrets.LYNK_TOKEN_B }}
+          LYNK_AUTO_SHARE: ${{ vars.LYNK_AUTO_SHARE }}
+          LYNK_SHARE_CONTENT_ID: ${{ vars.LYNK_SHARE_CONTENT_ID }}
+          LYNK_USER_LABEL: ${{ vars.LYNK_USER_LABEL }}
+          # 可选推送渠道 Secrets (按需配置即可)
+          PUSH_WECOM_WEBHOOK: ${{ secrets.PUSH_WECOM_WEBHOOK }}
+          PUSH_DINGTALK_WEBHOOK: ${{ secrets.PUSH_DINGTALK_WEBHOOK }}
+          PUSH_FEISHU_WEBHOOK: ${{ secrets.PUSH_FEISHU_WEBHOOK }}
+          PUSH_TG_BOT_TOKEN: ${{ secrets.PUSH_TG_BOT_TOKEN }}
+          PUSH_TG_CHAT_ID: ${{ secrets.PUSH_TG_CHAT_ID }}
+          PUSH_SERVERCHAN_KEY: ${{ secrets.PUSH_SERVERCHAN_KEY }}
+          PUSH_PUSHPLUS_TOKEN: ${{ secrets.PUSH_PUSHPLUS_TOKEN }}
+          PUSH_BARK_URL: ${{ secrets.PUSH_BARK_URL }}
+        run: |
+          ARGS=()
+          if [ "${{ inputs.auto_share }}" = "true" ]; then
+            ARGS+=(--auto-share)
+          fi
+          if [ "${{ inputs.no_cache }}" = "true" ]; then
+            ARGS+=(--no-cache)
+          fi
+          node src/auto_sign.js "${ARGS[@]}"
+
+      - name: Update rotated LYNK_REFRESH_TOKEN secret
+        if: always() && steps.sign.outputs.refresh_token_rotated == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          trap 'rm -f .new_refresh_token' EXIT
+          if [ ! -f .new_refresh_token ]; then
+            exit 0
+          fi
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::检测到 refreshToken 已轮换，但未配置 GH_PAT Secret，无法自动更新 LYNK_REFRESH_TOKEN。"
+            exit 0
+          fi
+          gh secret set LYNK_REFRESH_TOKEN --repo "${{ github.repository }}" < .new_refresh_token
+          echo "已自动更新仓库 Secret: LYNK_REFRESH_TOKEN"

@@ -1,0 +1,22 @@
+{
+  "name": "lynk-auto-sign",
+  "version": "1.0.0",
+  "description": "领克 APP 自动签到 (Node.js 零依赖版，支持 GitHub Actions 定时运行)",
+  "type": "module",
+  "main": "src/auto_sign.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/auto_sign.js",
+    "sign": "node src/auto_sign.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "keywords": [
+    "lynkco",
+    "auto-sign",
+    "github-actions",
+    "nodejs"
+  ],
+  "license": "MIT"
+}
